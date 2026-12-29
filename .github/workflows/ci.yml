@@ -105,19 +105,11 @@ jobs:
             --title "Kafka Workload Simulator $version" "${release_options[@]}" --generate-notes \
             --notes "Inspect the workload offline with \`docker run --rm $IMAGE:$version plan\`." \
             ./*.tar.gz SHA256SUMS
-      - name: Sync the Docker Hub README on stable releases
-        if: ${{ !contains(github.ref_name, '-rc.') }}
-        env:
-          HUB_USER: ${{ secrets.CONDUKTORBOT_DOCKER_HUB_USERNAME }}
-          HUB_TOKEN: ${{ secrets.CONDUKTORBOT_DOCKER_HUB_PAT }}
-        run: |
-          token=$(jq -n '{identifier:env.HUB_USER,secret:env.HUB_TOKEN}' |
-            curl --fail --silent --show-error --json @- https://hub.docker.com/v2/auth/token |
-            jq -er .access_token)
-          echo "::add-mask::$token"
-          sed -e "s|(assets/|(https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/assets/|g" \
-              -e "s|(demo.json)|(https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/demo.json)|g" README.md |
-            jq -Rs '{full_description:.}' |
-            curl --fail --silent --show-error --output /dev/null --request PATCH --json @- \
-              --header "Authorization: Bearer $token" \
-              https://hub.docker.com/v2/namespaces/conduktor/repositories/kafka-workload-simulator
+
+  docker-hub-readme:
+    needs: release
+    if: github.ref_type == 'tag' && !contains(github.ref_name, '-rc.')
+    uses: ./.github/workflows/docker-hub-readme.yml
+    secrets:
+      CONDUKTORBOT_DOCKER_HUB_USERNAME: ${{ secrets.CONDUKTORBOT_DOCKER_HUB_USERNAME }}
+      CONDUKTORBOT_DOCKER_HUB_PAT: ${{ secrets.CONDUKTORBOT_DOCKER_HUB_PAT }}
