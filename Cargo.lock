@@ -616,8 +616,8 @@ dependencies = [
 
 [[package]]
 name = "kafka-data-generator"
-version = "0.5.0"
-source = "git+https://github.com/conduktor/kafka-data-generator.git?rev=5bdb2685e940bf1f9ce9800db6794aecee6b9f47#5bdb2685e940bf1f9ce9800db6794aecee6b9f47"
+version = "0.6.0"
+source = "git+https://github.com/conduktor/kafka-data-generator.git?rev=86563cb3a92904d4e1b9cff63dd6e58748097bf0#86563cb3a92904d4e1b9cff63dd6e58748097bf0"
 dependencies = [
  "apache-avro",
  "base64 0.23.1",
@@ -633,7 +633,7 @@ dependencies = [
 
 [[package]]
 name = "kafka-workload-simulator"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-executor",
  "kafka-data-generator",

@@ -8,11 +8,11 @@ In this Redpanda run, `invoice-service` fell 38 records behind and caught up aft
 
 ## Run a consumer group experiment
 
-Build the current checkout for these scenarios. The published 0.1.0 image runs the continuous demo further down.
+Run one of the six bundled scenarios with Docker Compose and `jq`. For continuous traffic, [run the demo](#run-the-demo).
 
 ```sh
-docker build -t simulator:local .
-export SIMULATOR_IMAGE=simulator:local
+git clone https://github.com/conduktor/kafka-workload-simulator.git
+cd kafka-workload-simulator
 docker compose up -d --wait redpanda
 docker compose run --rm -T simulator run pause-recovery > report.json
 jq '.groups[] | {group, peak_lag, recovery_ms, final_lag, dlq}' report.json
@@ -262,7 +262,7 @@ Change `max_per_second` from `1` to `3` to let the consumer keep up with the bur
 Export the same JSON from the image and validate it offline.
 
 ```sh
-image=conduktor/kafka-workload-simulator:0.1.0
+image=conduktor/kafka-workload-simulator:0.2.0
 docker run --rm "$image" example > workload.json
 docker run --rm -i "$image" plan - < workload.json
 ```
