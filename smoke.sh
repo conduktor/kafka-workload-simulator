@@ -58,3 +58,31 @@ timeout 20 "${broker[@]}" rpk topic consume invoices.issued -o end -n 2 | jq -se
 timeout 30 "${broker[@]}" rpk topic consume payments.transactions -o end -n 1 --use-schema-registry=value
 "${broker[@]}" curl -fsS http://localhost:8081/subjects/payments.transactions-value/versions |
   jq -e '. == [1,2,3]'
+
+# Exercise real group membership and committed offsets in a single simulator container.
+simulator=("${stack[@]}" run --rm --no-deps -T simulator)
+for scenario in independent-consumers zero-lag-rejections hot-partition pause-recovery rebalance slow-consumer; do
+  report=$(timeout 75 "${simulator[@]}" run "$scenario")
+  jq -e '.passed and (.assertions | length > 0) and all(.assertions[]; .passed)
+    and all(.groups[]; (.partitions | length) == 3)' <<< "$report"
+  case "$scenario" in
+    rebalance)
+      jq -e '.groups[0].members[1] | .restarts == 1 and .assignments >= 2' <<< "$report" ;;
+    pause-recovery)
+      jq -e '.groups[0] | .recovery_ms > 0 and .members[0].assignments == 1' <<< "$report" ;;
+    hot-partition)
+      jq -e '[.groups[0].partitions[].final_lag | select(. > 40)] | length == 1' <<< "$report" ;;
+    zero-lag-rejections)
+      consume parcels.rejected 10 | jq -se 'length == 10 and all(.[]; (.value | fromjson).weight_g == "820")'
+      "${broker[@]}" rpk group describe shipping-rates --format json |
+        jq -e 'all(.[0].partitions[]; .current_offset == .log_end_offset)' ;;
+  esac
+done
+
+# A failed assertion must still emit one parseable report while exiting nonzero.
+if report=$(jq '.assertions = [{"group":"shipping-rates","metric":"dlq","max":0}]' scenarios/zero-lag-rejections.json |
+  timeout 40 "${simulator[@]}" run - --duration 3s --drain 10s); then
+  echo "Expected DLQ assertion to fail" >&2
+  exit 1
+fi
+jq -e '.passed == false and .assertions[0].actual > 0 and .assertions[0].passed == false' <<< "$report"

@@ -6,11 +6,59 @@ Reproduce consumer lag on a local Kafka cluster. Run several traffic profiles an
 
 In this Redpanda run, `invoice-service` fell 38 records behind and caught up after 114 seconds. The graph shows the total lag across three partitions, sampled every three seconds.
 
+## Run a consumer group experiment
+
+Build the current checkout for these scenarios. The published 0.1.0 image runs the continuous demo further down.
+
+```sh
+docker build -t simulator:local .
+export SIMULATOR_IMAGE=simulator:local
+docker compose up -d --wait redpanda
+docker compose run --rm -T simulator run pause-recovery > report.json
+jq '.groups[] | {group, peak_lag, recovery_ms, final_lag, dlq}' report.json
+```
+
+The consumer pauses for six seconds while the producer sends ten records per second. The run checks that lag reaches at least 45 records, falls back to zero and sends nothing to the DLQ. A failed check still writes the JSON report and exits nonzero.
+
+Try another name in place of `pause-recovery` on a fresh test cluster. Reusing topics and groups resumes from their committed offsets.
+
+- `hot-partition` sends 80% of records to one key. Three consumers have enough combined capacity, yet a single partition falls behind.
+- `rebalance` removes one of three members for six seconds, then brings it back. Inspect assignment counts in `groups[].members`.
+- `slow-consumer` cuts the processing limit from 30 to 2 records/s for eight seconds.
+- `independent-consumers` runs two groups at different speeds on the same input.
+- `zero-lag-rejections` checks that 40 of 50 records reach the output and 10 reach the DLQ, even though the committed lag is zero.
+
+Export a scenario with `example rebalance` and validate edits with `plan -`. The processor selects members by zero-based index. Omit `instance` to affect the whole group. The rate limit applies to each member.
+
+```json
+{
+  "instances": 3,
+  "max_per_second": 20,
+  "incidents": [
+    {"type": "restart", "instance": 1, "at_ms": 8000, "duration_ms": 6000}
+  ]
+}
+```
+
+Use `run demo --duration 60s --drain 15s` to bound a continuous workload. The simulator waits for the last producer ACK before allowing up to 15 seconds for the groups to catch up. Lag comes from committed offsets and partition watermarks. The peak is sampled roughly every 400 ms. `recovery_ms` measures time from that peak to the first observed zero, or stays null if no recovery was observed.
+
+`describe` lists the assertion metrics. Bounds are inclusive. Output and DLQ counts include every acknowledged write, including duplicates after a failed commit.
+
+```json
+{
+  "assertions": [
+    {"group": "dispatch", "metric": "peak_lag", "min": 1},
+    {"group": "dispatch", "metric": "final_lag", "max": 0},
+    {"group": "dispatch", "metric": "dlq", "max": 0}
+  ]
+}
+```
+
 ## Inside `workload.json`
 
 The [default workload](demo.json) runs three `streams` in parallel. Checkout links four topics by `order_id`. Inventory ramps the write rate up and down and sends a tombstone for each retired SKU. Merchant sales follow a sine wave.
 
-Each stream uses the [Kafka Data Generator](https://github.com/conduktor/kafka-data-generator) Rust library from Conduktor for scheduling, key correlation and JSON or Avro encoding. The simulator runs the consumer groups defined in `processors`.
+Each stream uses the [Kafka Data Generator](https://github.com/conduktor/kafka-data-generator) Rust library from Conduktor for scheduling, key correlation and JSON, Avro or Protobuf encoding. The simulator runs the consumer groups defined in `processors`.
 
 The checkout schedule, `streams[0].stages`, sets the total rate in records per second across orders, payments, shipments and invoice requests.
 

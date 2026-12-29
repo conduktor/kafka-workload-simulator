@@ -1,32 +1,69 @@
+mod incident;
 mod processor;
+mod report;
+mod runner;
 
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::{collections::HashSet, env, fs, io, process::ExitCode, sync::mpsc, thread};
+use std::{collections::HashSet, env, fs, io, process::ExitCode};
 
+#[cfg(test)]
+use kafka_data_generator::Limit;
 use kafka_data_generator::{
-    Limit, Result, client, kafka,
+    Result,
     scenario::{Scenario, validate_topic},
 };
 use processor::Processor;
+use report::Assertion;
 use serde::Deserialize;
 use serde_json::json;
-use signal_hook::{
-    consts::{SIGINT, SIGTERM},
-    iterator::Signals,
-};
 
 const DEMO: &str = include_str!("../demo.json");
+const EXAMPLES: &[(&str, &str)] = &[
+    ("demo", DEMO),
+    (
+        "hot-partition",
+        include_str!("../scenarios/hot-partition.json"),
+    ),
+    (
+        "independent-consumers",
+        include_str!("../scenarios/independent-consumers.json"),
+    ),
+    (
+        "pause-recovery",
+        include_str!("../scenarios/pause-recovery.json"),
+    ),
+    ("rebalance", include_str!("../scenarios/rebalance.json")),
+    (
+        "slow-consumer",
+        include_str!("../scenarios/slow-consumer.json"),
+    ),
+    (
+        "zero-lag-rejections",
+        include_str!("../scenarios/zero-lag-rejections.json"),
+    ),
+];
+
+fn example(name: &str) -> Option<&'static str> {
+    EXAMPLES
+        .iter()
+        .find(|(label, _)| name == *label)
+        .map(|(_, text)| *text)
+}
+
 const HELP: &str = "\
 Kafka Workload Simulator
 
   --version             Print the simulator version
   describe              Print commands and requirements as JSON
-  example               Print the editable demo workload
+  example [NAME]        Print an editable workload (default demo)
   plan [WORKLOAD]       Validate offline and print one cycle per stream as JSON
-  run [WORKLOAD]        Run all streams and consumer groups until stopped
+  run [WORKLOAD]        Run streams and groups, repeating until stopped by default
+    [--duration 30s] [--drain 10s]   Stop producing, then allow offsets to catch up
 
-WORKLOAD is demo (default), a JSON file or - for stdin.
+WORKLOAD is a JSON file, - for stdin, or a built-in example:
+  demo (default), independent-consumers, zero-lag-rejections, hot-partition,
+  pause-recovery, rebalance, slow-consumer.
+Bounded workloads emit one JSON report. Failed assertions exit nonzero.
 Set KAFKA_BOOTSTRAP_SERVERS and, for Avro, KAFKA_SCHEMA_REGISTRY_URL.
 KAFKA_TOPIC_MODE defaults to existing. Use demo only on a local test cluster.";
 
@@ -36,11 +73,34 @@ struct Workload {
     streams: Vec<Scenario>,
     #[serde(default)]
     processors: Vec<Processor>,
+    duration_ms: Option<u64>,
+    #[serde(default)]
+    drain_ms: u64,
+    #[serde(default)]
+    assertions: Vec<Assertion>,
 }
 
 impl Workload {
+    #[cfg(test)]
     fn parse(input: &str) -> Result<Self> {
-        let workload: Self = serde_json::from_str(input)?;
+        Self::load(input, None, None)
+    }
+
+    fn load(input: &str, duration_ms: Option<u64>, drain_ms: Option<u64>) -> Result<Self> {
+        let mut workload: Self = serde_json::from_str(input)?;
+        workload.duration_ms = duration_ms.or(workload.duration_ms);
+        workload.drain_ms = drain_ms.unwrap_or(workload.drain_ms);
+        if workload.duration_ms == Some(0) {
+            return Err("duration must be positive".into());
+        }
+        if workload.duration_ms.is_none()
+            && (workload.drain_ms != 0 || !workload.assertions.is_empty())
+        {
+            return Err("drain and assertions require a duration".into());
+        }
+        for check in &workload.assertions {
+            check.validate(&workload.processors)?;
+        }
         if workload.streams.is_empty() {
             return Err("expected at least one stream".into());
         }
@@ -50,13 +110,18 @@ impl Workload {
             if !topics.insert(&output.topic) {
                 return Err(format!("duplicate topic '{}'", output.topic).into());
             }
-            if output.schemas().next().is_none() && !output.compact {
+            if output.is_json() && !output.compact {
                 inputs.insert(&output.topic);
             }
         }
         let mut groups = HashSet::new();
         for processor in &workload.processors {
             processor.validate()?;
+            if let Some(duration) = workload.duration_ms
+                && processor.incidents.iter().any(|i| i.end() > duration)
+            {
+                return Err("incidents must end within the production duration".into());
+            }
             if !inputs.contains(&processor.input) {
                 return Err(
                     format!("'{}' must be a non-compacted JSON stream", processor.input).into(),
@@ -74,68 +139,17 @@ impl Workload {
         }
         Ok(workload)
     }
+}
 
-    fn run(self) -> Result<()> {
-        let mut signals = Signals::new([SIGINT, SIGTERM])?;
-        let config = client()?;
-        let streams = self
-            .streams
-            .iter()
-            .flat_map(|s| &s.outputs)
-            .map(|o| (o.topic.as_str(), o.compact));
-        let destinations = self
-            .processors
-            .iter()
-            .flat_map(|p| [(p.output.as_str(), false), (p.dlq.as_str(), false)]);
-        kafka::create_topics(&config, streams.chain(destinations))?;
-        let prepared = self
-            .streams
-            .into_iter()
-            .map(kafka::Stream::prepare)
-            .collect::<Result<Vec<_>>>()?;
-        let consumers = self
-            .processors
-            .iter()
-            .map(|p| p.subscribe(config.clone()))
-            .collect::<Result<Vec<_>>>()?;
-        let producer = kafka::producer(config)?;
-        // All streams and processors share one producer. A failed worker fails the container.
-        let (tx, rx) = mpsc::channel();
-        let shutdown = tx.clone();
-        thread::spawn(move || {
-            if signals.forever().next().is_some() {
-                let _ = shutdown.send(Ok(()));
-            }
-        });
-        for stream in prepared {
-            let (tx, producer) = (tx.clone(), producer.clone());
-            thread::spawn(move || {
-                let error = match stream.publish(&producer, Limit::Continuous) {
-                    Ok(()) => "continuous stream stopped unexpectedly".to_owned(),
-                    Err(error) => error.to_string(),
-                };
-                let _ = tx.send(Err(error));
-            });
-        }
-        // Let each in-flight request finish, then drop its consumer and leave the group
-        // before the process exits. A replacement can resume without a session timeout.
-        let stopping = AtomicBool::new(false);
-        thread::scope(|scope| {
-            for (processor, consumer) in self.processors.into_iter().zip(consumers) {
-                let (tx, producer, stopping) = (tx.clone(), producer.clone(), &stopping);
-                scope.spawn(move || {
-                    if let Err(error) = processor.run(consumer, producer, stopping) {
-                        let _ = tx.send(Err(error.to_string()));
-                    }
-                });
-            }
-            drop(tx);
-            let result = rx.recv();
-            stopping.store(true, Ordering::Relaxed);
-            result??;
-            Ok(())
-        })
-    }
+fn millis(s: &str) -> Result<u64> {
+    let (n, factor) = if let Some(n) = s.strip_suffix("ms") {
+        (n, 1)
+    } else {
+        (s.strip_suffix('s').ok_or("duration needs ms or s")?, 1000)
+    };
+    n.parse::<u64>()?
+        .checked_mul(factor)
+        .ok_or_else(|| "duration overflow".into())
 }
 
 fn run() -> Result<()> {
@@ -151,13 +165,20 @@ fn run() -> Result<()> {
             "{}",
             json!({
                 "version": env!("CARGO_PKG_VERSION"),
-                "input": "demo (default), JSON file or - for stdin",
+                "input": "example name (default demo), JSON file or - for stdin",
+                "examples": EXAMPLES.iter().map(|(name,_)| name).collect::<Vec<_>>(),
+                "bounds": "duration_ms of production, then up to drain_ms to catch up. CLI overrides accept ms or s",
+                "assertions": {
+                    "fields": ["group", "metric", "min and/or max (inclusive)"],
+                    "metrics": ["accepted","dlq","peak_lag","final_lag","max_partition_lag","assignments","restarts","active_members"],
+                    "result": "one JSON report per bounded run, nonzero exit on failure"
+                },
                 "offline": {
-                    "example": "editable workload JSON",
+                    "example [NAME]": "editable workload JSON",
                     "plan [WORKLOAD]": "validate each stream and processor, report one cycle per stream"
                 },
                 "kafka": {
-                    "run [WORKLOAD]": "repeat streams, join the configured groups and commit offsets until stopped"
+                    "run [WORKLOAD] [--duration 30s] [--drain 10s]": "repeat streams and commit offsets until duration or signal"
                 },
                 "environment": {
                     "brokers": "KAFKA_BOOTSTRAP_SERVERS",
@@ -167,20 +188,46 @@ fn run() -> Result<()> {
                 "processors": {
                     "input": "non-compacted JSON stream",
                     "rules": ["string", "positive_integer"],
+                    "instances": "1 to 32 consumers per group, max_per_second per member",
+                    "incidents": {"type":["pause","restart","slowdown"],"timing":["at_ms","duration_ms"],"instance":"zero-based, omit for the whole group", "slowdown":"supply a lower max_per_second"},
                     "delivery": "at least once, original key preserved on output and DLQ"
                 }
             })
         )?,
-        Some("example") if args.len() == 1 => write!(out, "{DEMO}")?,
-        Some(command @ ("plan" | "run")) if args.len() <= 2 => {
-            let input = match args.get(1).map(String::as_str) {
-                Some("-") => io::read_to_string(io::stdin())?,
-                None | Some("demo") => DEMO.to_owned(),
-                Some(file) => fs::read_to_string(file)?,
+        Some("example") if args.len() <= 2 => {
+            let name = args.get(1).map(String::as_str).unwrap_or("demo");
+            write!(
+                out,
+                "{}",
+                example(name).ok_or("unknown example, see describe")?
+            )?;
+        }
+        Some(command @ ("plan" | "run")) => {
+            let mut args = args[1..].iter().map(String::as_str).peekable();
+            let name = args.next_if(|s| !s.starts_with("--")).unwrap_or("demo");
+            let (mut duration, mut drain) = (None, None);
+            while let Some(flag) = args.next() {
+                let n = millis(args.next().ok_or("missing duration")?)?;
+                match flag {
+                    "--duration" if duration.is_none() => duration = Some(n),
+                    "--drain" if drain.is_none() => drain = Some(n),
+                    _ => return Err("unexpected or duplicate option".into()),
+                }
+            }
+            let input = match (name, example(name)) {
+                (_, Some(example)) => example.to_owned(),
+                ("-", None) => io::read_to_string(io::stdin())?,
+                (file, None) => fs::read_to_string(file)?,
             };
-            let workload = Workload::parse(&input)?;
+            let workload = Workload::load(&input, duration, drain)?;
             if command == "run" {
-                return workload.run();
+                if let Some(report) = runner::run(workload)? {
+                    writeln!(out, "{report}")?;
+                    if report["passed"] != true {
+                        return Err("workload assertions failed or run interrupted".into());
+                    }
+                }
+                return Ok(());
             }
             writeln!(
                 out,
@@ -188,6 +235,9 @@ fn run() -> Result<()> {
                 json!({
                     "streams": workload.streams.iter().map(Scenario::plan).collect::<Vec<_>>(),
                     "processors": workload.processors,
+                    "duration_ms":workload.duration_ms,
+                    "drain_ms":workload.drain_ms,
+                    "assertions":workload.assertions,
                 })
             )?;
         }

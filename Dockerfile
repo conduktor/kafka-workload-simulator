@@ -3,6 +3,7 @@ RUN apk add --no-cache cmake g++ make jq pkgconf openssl-dev openssl-libs-static
 WORKDIR /src
 COPY Cargo.toml Cargo.lock LICENSE notices.sh demo.json ./
 COPY src/ src/
+COPY scenarios/ scenarios/
 COPY tests/ tests/
 ARG TARGETARCH
 ENV OPENSSL_DIR=/usr OPENSSL_STATIC=1

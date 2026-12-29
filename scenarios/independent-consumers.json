@@ -1,0 +1,45 @@
+{
+  "duration_ms": 12000,
+  "drain_ms": 25000,
+  "streams": [
+    {
+      "topic": "fleet.positions",
+      "key": "vehicle_id",
+      "encoding": {"type": "json"},
+      "source": {
+        "type": "templates",
+        "values": [{"vehicle_id": "van-{{seq}}", "distance_m": 320, "at_ms": "{{elapsed_ms}}"}]
+      },
+      "stages": [{"shape": "constant", "seconds": 10, "rate": 10}, {"shape": "pause", "seconds": 30}]
+    }
+  ],
+  "processors": [
+    {
+      "group": "live-map",
+      "input": "fleet.positions",
+      "output": "fleet.live",
+      "dlq": "fleet.live.dlq",
+      "max_per_second": 30,
+      "require": {"vehicle_id": "string", "distance_m": "positive_integer"},
+      "value": {"vehicle_id": "{{source.vehicle_id}}", "distance_m": "{{source.distance_m}}"}
+    },
+    {
+      "group": "route-history",
+      "input": "fleet.positions",
+      "output": "fleet.history",
+      "dlq": "fleet.history.dlq",
+      "max_per_second": 4,
+      "require": {"vehicle_id": "string", "distance_m": "positive_integer"},
+      "value": {"vehicle_id": "{{source.vehicle_id}}", "distance_m": "{{source.distance_m}}"}
+    }
+  ],
+  "assertions": [
+    {"group": "live-map", "metric": "accepted", "min": 100},
+    {"group": "live-map", "metric": "final_lag", "max": 0},
+    {"group": "live-map", "metric": "dlq", "max": 0},
+    {"group": "route-history", "metric": "accepted", "min": 100},
+    {"group": "route-history", "metric": "peak_lag", "min": 45},
+    {"group": "route-history", "metric": "final_lag", "max": 0},
+    {"group": "route-history", "metric": "dlq", "max": 0}
+  ]
+}

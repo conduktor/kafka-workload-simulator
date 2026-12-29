@@ -1,0 +1,38 @@
+{
+  "duration_ms": 11000,
+  "drain_ms": 10000,
+  "streams": [
+    {
+      "topic": "parcels.weighed",
+      "key": "parcel_id",
+      "encoding": {"type": "json"},
+      "source": {
+        "type": "templates",
+        "values": [
+          {"parcel_id": "parcel-{{run}}-{{seq}}", "scale_id": "north", "weight_g": 820},
+          {"parcel_id": "parcel-{{run}}-{{seq}}", "scale_id": "south", "weight_g": 540},
+          {"parcel_id": "parcel-{{run}}-{{seq}}", "scale_id": "north", "weight_g": 395},
+          {"parcel_id": "parcel-{{run}}-{{seq}}", "scale_id": "south", "weight_g": 140},
+          {"parcel_id": "parcel-{{run}}-{{seq}}", "scale_id": "legacy", "weight_g": "820"}
+        ]
+      },
+      "stages": [{"shape": "constant", "seconds": 10, "rate": 5}, {"shape": "pause", "seconds": 30}]
+    }
+  ],
+  "processors": [
+    {
+      "group": "shipping-rates",
+      "input": "parcels.weighed",
+      "output": "parcels.accepted",
+      "dlq": "parcels.rejected",
+      "max_per_second": 20,
+      "require": {"parcel_id": "string", "weight_g": "positive_integer"},
+      "value": {"parcel_id": "{{source.parcel_id}}", "weight_g": "{{source.weight_g}}"}
+    }
+  ],
+  "assertions": [
+    {"group": "shipping-rates", "metric": "accepted", "min": 40, "max": 40},
+    {"group": "shipping-rates", "metric": "dlq", "min": 10, "max": 10},
+    {"group": "shipping-rates", "metric": "final_lag", "max": 0}
+  ]
+}
