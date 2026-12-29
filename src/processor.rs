@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeMap,
     num::NonZeroU32,
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -82,14 +83,19 @@ impl Processor {
         Ok(consumer)
     }
 
-    pub fn run(self, consumer: BaseConsumer, producer: FutureProducer) -> Result<()> {
+    pub fn run(
+        self,
+        consumer: BaseConsumer,
+        producer: FutureProducer,
+        stopping: &AtomicBool,
+    ) -> Result<()> {
         eprintln!(
             "{} reading {} → {} or {}",
             self.group, self.input, self.output, self.dlq
         );
         let interval = Duration::from_secs_f64(1.0 / f64::from(self.max_per_second.get()));
         let mut next = Instant::now();
-        loop {
+        while !stopping.load(Ordering::Relaxed) {
             let Some(message) = consumer.poll(Duration::from_millis(250)) else {
                 continue;
             };
@@ -130,6 +136,7 @@ impl Processor {
             block_on(ack)?.map_err(|(error, _)| error)?;
             consumer.commit_message(&message, CommitMode::Sync)?;
         }
+        Ok(())
     }
 }
 

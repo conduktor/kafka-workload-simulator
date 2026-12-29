@@ -1,6 +1,7 @@
 mod processor;
 
 use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{collections::HashSet, env, fs, io, process::ExitCode, sync::mpsc, thread};
 
 use kafka_data_generator::{
@@ -10,6 +11,10 @@ use kafka_data_generator::{
 use processor::Processor;
 use serde::Deserialize;
 use serde_json::json;
+use signal_hook::{
+    consts::{SIGINT, SIGTERM},
+    iterator::Signals,
+};
 
 const DEMO: &str = include_str!("../demo.json");
 const HELP: &str = "\
@@ -71,6 +76,7 @@ impl Workload {
     }
 
     fn run(self) -> Result<()> {
+        let mut signals = Signals::new([SIGINT, SIGTERM])?;
         let config = client()?;
         let streams = self
             .streams
@@ -95,23 +101,40 @@ impl Workload {
         let producer = kafka::producer(config)?;
         // All streams and processors share one producer. A failed worker fails the container.
         let (tx, rx) = mpsc::channel();
-        for (processor, consumer) in self.processors.into_iter().zip(consumers) {
-            let (tx, producer) = (tx.clone(), producer.clone());
-            thread::spawn(move || {
-                let result = processor.run(consumer, producer);
-                let _ = tx.send(result.map_err(|err| err.to_string()));
-            });
-        }
+        let shutdown = tx.clone();
+        thread::spawn(move || {
+            if signals.forever().next().is_some() {
+                let _ = shutdown.send(Ok(()));
+            }
+        });
         for stream in prepared {
             let (tx, producer) = (tx.clone(), producer.clone());
             thread::spawn(move || {
-                let result = stream.publish(&producer, Limit::Continuous);
-                let _ = tx.send(result.map_err(|err| err.to_string()));
+                let error = match stream.publish(&producer, Limit::Continuous) {
+                    Ok(()) => "continuous stream stopped unexpectedly".to_owned(),
+                    Err(error) => error.to_string(),
+                };
+                let _ = tx.send(Err(error));
             });
         }
-        drop(tx);
-        rx.recv()??;
-        Err("worker stopped unexpectedly".into())
+        // Let each in-flight request finish, then drop its consumer and leave the group
+        // before the process exits. A replacement can resume without a session timeout.
+        let stopping = AtomicBool::new(false);
+        thread::scope(|scope| {
+            for (processor, consumer) in self.processors.into_iter().zip(consumers) {
+                let (tx, producer, stopping) = (tx.clone(), producer.clone(), &stopping);
+                scope.spawn(move || {
+                    if let Err(error) = processor.run(consumer, producer, stopping) {
+                        let _ = tx.send(Err(error.to_string()));
+                    }
+                });
+            }
+            drop(tx);
+            let result = rx.recv();
+            stopping.store(true, Ordering::Relaxed);
+            result??;
+            Ok(())
+        })
     }
 }
 

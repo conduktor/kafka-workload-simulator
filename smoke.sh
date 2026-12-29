@@ -50,7 +50,11 @@ check_invoice() {
 }
 check_invoice
 
-"${stack[@]}" restart simulator
+# A hard exit leaves a stale group member and stalls the replacement until session timeout.
+"${stack[@]}" restart -t 5 simulator
+timeout 20 "${broker[@]}" rpk topic consume invoices.issued -o end -n 2 | jq -se 'length == 2'
+"${broker[@]}" rpk group describe invoice-service --format json |
+  jq -e '.[0].members == 1 and .[0].state == "Stable"'
 timeout 30 "${broker[@]}" rpk topic consume payments.transactions -o end -n 1 --use-schema-registry=value
 "${broker[@]}" curl -fsS http://localhost:8081/subjects/payments.transactions-value/versions |
   jq -e '. == [1,2,3]'
