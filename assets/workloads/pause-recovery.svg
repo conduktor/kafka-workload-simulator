@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="268" height="150" viewBox="-5 -5 300 168" role="img" aria-labelledby="title" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif">
+  <desc>Consumer group lag sampled using rpk during one run on Redpanda. Lag rose to 64 records and returned to zero.</desc>
+  <title id="title">pause-recovery. Pause reads for 6 s, then catch up</title>
+  <rect width="290" height="158" rx="10" fill="#FFFFFF" stroke="#DDEAE7"/>
+  <text x="16" y="29" font-size="19" font-weight="650" fill="#163E3C" text-anchor="start">pause-recovery</text>
+  <path d="M16 109 L107.9 109 L113.3 105.6 L118.6 102.1 L124 99.5 L129.4 96.1 L134.9 92.7 L140.2 89.2 L145.6 85.8 L150.9 83.2 L156.4 79.8 L161.8 76.3 L167.1 72.9 L172.5 69.5 L177.8 66.9 L183.1 63.5 L188.4 60 L193.7 56.6 L199.1 54 L204.5 55.7 L209.9 62.6 L215.3 68.6 L220.6 74.6 L225.9 81.5 L231.2 87.5 L236.6 94.4 L241.9 100.4 L247.2 107.3 L252.6 109 L274 109 L274 109 H16Z" fill="#CEEDE3" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16 109H274" fill="none" stroke="#B1CCC6" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16 109 L107.9 109 L113.3 105.6 L118.6 102.1 L124 99.5 L129.4 96.1 L134.9 92.7 L140.2 89.2 L145.6 85.8 L150.9 83.2 L156.4 79.8 L161.8 76.3 L167.1 72.9 L172.5 69.5 L177.8 66.9 L183.1 63.5 L188.4 60 L193.7 56.6 L199.1 54 L204.5 55.7 L209.9 62.6 L215.3 68.6 L220.6 74.6 L225.9 81.5 L231.2 87.5 L236.6 94.4 L241.9 100.4 L247.2 107.3 L252.6 109 L274 109" fill="none" stroke="#087969" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="199.1" cy="54" r="4.2" fill="#087969" stroke="#FFF" stroke-width="1.7"/>
+  <text x="189.1" y="59" font-size="15.5" font-weight="600" fill="#087969" text-anchor="end">Lag 64</text>
+  <circle cx="274" cy="109" r="4.2" fill="#087969" stroke="#FFF" stroke-width="1.7"/>
+  <text x="274" y="77" font-size="14.5" font-weight="600" fill="#087969" text-anchor="end">Lag 0</text>
+  <text x="16" y="140" font-size="15.5" font-weight="500" fill="#385F5B" text-anchor="start">Pause reads for 6 s, then catch up</text>
+</svg>
