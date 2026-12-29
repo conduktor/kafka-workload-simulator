@@ -32,7 +32,7 @@ You can also trace an order from `orders.created` through a declined payment and
 ## Change the workload offline
 
 ```sh
-image=conduktor/kafka-workload-simulator:0.1.0-rc.2
+image=conduktor/kafka-workload-simulator:0.1.0
 docker run --rm "$image" describe
 docker run --rm "$image" example > workload.json
 jq '.processors[0].max_per_second = 3' workload.json > faster.json

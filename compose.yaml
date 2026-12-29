@@ -20,7 +20,7 @@ services:
       retries: 20
 
   simulator:
-    image: ${SIMULATOR_IMAGE:-conduktor/kafka-workload-simulator:0.1.0-rc.2}
+    image: ${SIMULATOR_IMAGE:-conduktor/kafka-workload-simulator:0.1.0}
     command: ["run", "demo"]
     environment:
       KAFKA_TOPIC_MODE: demo

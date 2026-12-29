@@ -1,6 +1,6 @@
 [package]
 name = "kafka-workload-simulator"
-version = "0.1.0-rc.2"
+version = "0.1.0"
 edition = "2024"
 description = "Simulate Kafka traffic, consumer lag and dead-letter handling in a single process"
 license = "Apache-2.0"

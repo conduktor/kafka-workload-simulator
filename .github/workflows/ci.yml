@@ -50,6 +50,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           docker buildx build --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
             --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
             --metadata-file "$RUNNER_TEMP/image.json" .
           mkdir -p dist package
