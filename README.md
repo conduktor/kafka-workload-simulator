@@ -4,7 +4,220 @@ Reproduce consumer lag on a local Kafka cluster. Run several traffic profiles an
 
 ![Consumer lag measured on Redpanda. The invoice-service group falls 38 records behind during the burst, then catches up.](assets/consumer-lag.png)
 
-In the [demo](demo.json), checkout sends **80 invoice requests in 42 seconds**, then 60 over the next 126 seconds. The `invoice-service` group processes at most one per second. The graph shows one run, sampled every three seconds across three partitions. The cycle repeats.
+In this Redpanda run, `invoice-service` fell 38 records behind and caught up after 114 seconds. The graph shows the total lag across three partitions, sampled every three seconds.
+
+## Inside `workload.json`
+
+The [default workload](demo.json) runs three `streams` in parallel. Checkout links four topics by `order_id`. Inventory ramps the write rate up and down and sends a tombstone for each retired SKU. Merchant sales follow a sine wave.
+
+Each stream uses the [Kafka Data Generator](https://github.com/conduktor/kafka-data-generator) Rust library from Conduktor for scheduling, key correlation and JSON or Avro encoding. The simulator runs the consumer groups defined in `processors`.
+
+The checkout schedule, `streams[0].stages`, sets the total rate in records per second across orders, payments, shipments and invoice requests.
+
+```json
+[
+  {"shape": "constant", "seconds": 42, "rate": 8},
+  {"shape": "constant", "seconds": 126, "rate": 2}
+]
+```
+
+Only approved payments trigger invoice requests. That gives `invoice-service` 80 requests in 42 seconds, then 60 in the next 126. Its limit in `processors[0]` is one request per second.
+
+```json
+{
+  "group": "invoice-service",
+  "input": "invoices.requested",
+  "output": "invoices.issued",
+  "dlq": "invoices.dlq",
+  "max_per_second": 1,
+  "require": { "order_id": "string", "amount_cents": "positive_integer", "currency": "string" },
+  "value": {
+    "order_id": "{{source.order_id}}",
+    "invoice_id": "inv-{{source.order_id}}",
+    "amount_cents": "{{source.amount_cents}}",
+    "currency": "{{source.currency}}"
+  }
+}
+```
+
+Change `max_per_second` from `1` to `3` to let the consumer keep up with the burst. The `positive_integer` rule sends requests with a string amount to `invoices.dlq`.
+
+<details>
+<summary>View the complete default workload.json</summary>
+
+```json
+{
+  "streams": [
+    {
+      "source": {
+        "type": "templates",
+        "values": [
+          { "order_id": "order-{{run}}-{{cycle}}01", "email": "alice@example.test", "amount_cents": 1799, "invoice_amount": "1799", "currency": "EUR", "attempt": 1, "status": "DECLINED" },
+          { "order_id": "order-{{run}}-{{cycle}}01", "email": "alice@example.test", "amount_cents": 1799, "invoice_amount": "1799", "currency": "EUR", "attempt": 2, "status": "APPROVED" },
+          { "order_id": "order-{{run}}-{{cycle}}02", "email": "ben@example.test", "amount_cents": 4299, "invoice_amount": 4299, "currency": "USD", "attempt": 1, "status": "APPROVED" },
+          { "order_id": "order-{{run}}-{{cycle}}03", "email": "chris@example.test", "amount_cents": 9660, "invoice_amount": 9660, "currency": "GBP", "attempt": 1, "status": "APPROVED" },
+          { "order_id": "order-{{run}}-{{cycle}}04", "email": "dani@example.test", "amount_cents": 1299, "invoice_amount": 1299, "currency": "USD", "attempt": 1, "status": "APPROVED" },
+          { "order_id": "order-{{run}}-{{cycle}}05", "email": "eli@example.test", "amount_cents": 5980, "invoice_amount": 5980, "currency": "EUR", "attempt": 1, "status": "APPROVED" }
+        ]
+      },
+      "outputs": [
+        {
+          "topic": "orders.created",
+          "key": "order_id",
+          "encoding": { "type": "json" },
+          "when": { "attempt": 1 },
+          "value": {
+            "order_id": "{{source.order_id}}",
+            "amount_cents": "{{source.amount_cents}}",
+            "currency": "{{source.currency}}",
+            "email": "{{source.email}}"
+          }
+        },
+        {
+          "topic": "payments.transactions",
+          "key": "order_id",
+          "encoding": {
+            "type": "avro",
+            "schema": {
+              "type": "record", "namespace": "io.conduktor.demo", "name": "PaymentAttempt",
+              "fields": [
+                { "name": "order_id", "type": "string" },
+                { "name": "email", "type": "string" },
+                { "name": "amount_cents", "type": "int" },
+                { "name": "currency", "type": "string" },
+                { "name": "attempt", "type": "int" },
+                { "name": "status", "type": "string" }
+              ]
+            },
+            "revisions": [
+              {
+                "type": "record", "namespace": "io.conduktor.demo", "name": "PaymentAttempt",
+                "fields": [
+                  { "name": "order_id", "type": "string" },
+                  { "name": "email", "type": "string" },
+                  { "name": "amount_cents", "type": "long" },
+                  { "name": "currency", "type": "string" },
+                  { "name": "attempt", "type": "int" },
+                  { "name": "status", "type": "string" }
+                ]
+              },
+              {
+                "type": "record", "namespace": "io.conduktor.demo", "name": "PaymentAttempt",
+                "fields": [
+                  { "name": "order_id", "type": "string" },
+                  { "name": "email", "type": "string" },
+                  { "name": "amount_cents", "type": "long" },
+                  { "name": "currency", "type": "string" },
+                  { "name": "attempt", "type": "int" },
+                  { "name": "status", "type": "string" },
+                  { "name": "payment_method", "type": "string", "default": "card" }
+                ]
+              }
+            ]
+          },
+          "value": {
+            "order_id": "{{source.order_id}}",
+            "email": "{{source.email}}",
+            "amount_cents": "{{source.amount_cents}}",
+            "currency": "{{source.currency}}",
+            "attempt": "{{source.attempt}}",
+            "status": "{{source.status}}"
+          }
+        },
+        {
+          "topic": "shipments.dispatched",
+          "key": "order_id",
+          "encoding": { "type": "json" },
+          "when": { "status": "APPROVED" },
+          "value": {
+            "order_id": "{{source.order_id}}",
+            "shipment_id": "shipment-{{source.order_id}}",
+            "payment_attempt": "{{source.attempt}}"
+          }
+        },
+        {
+          "topic": "invoices.requested",
+          "key": "order_id",
+          "encoding": { "type": "json" },
+          "when": { "status": "APPROVED" },
+          "value": {
+            "order_id": "{{source.order_id}}",
+            "amount_cents": "{{source.invoice_amount}}",
+            "currency": "{{source.currency}}"
+          }
+        }
+      ],
+      "stages": [
+        { "shape": "constant", "seconds": 42, "rate": 8 },
+        { "shape": "constant", "seconds": 126, "rate": 2 }
+      ]
+    },
+    {
+      "topic": "inventory.stock",
+      "key": "sku",
+      "compact": true,
+      "tombstone_when": { "retired": true },
+      "encoding": { "type": "json" },
+      "source": {
+        "type": "templates",
+        "values": [
+          { "sku": "sku-{{cycle}}", "quantity": 12, "retired": false },
+          { "sku": "sku-{{cycle}}", "quantity": 5, "retired": false },
+          { "sku": "sku-{{cycle}}", "quantity": 0, "retired": true }
+        ]
+      },
+      "stages": [
+        { "shape": "linear", "seconds": 30, "from": 1, "to": 3 },
+        { "shape": "linear", "seconds": 30, "from": 3, "to": 1 }
+      ]
+    },
+    {
+      "topic": "merchants.sales",
+      "key": "merchant_id",
+      "encoding": { "type": "json" },
+      "source": {
+        "type": "templates",
+        "values": [
+          { "merchant_id": "merchant-hub", "amount_cents": 2199 },
+          { "merchant_id": "merchant-hub", "amount_cents": 5400 },
+          { "merchant_id": "merchant-{{cycle}}", "amount_cents": 795 },
+          { "merchant_id": "merchant-hub", "amount_cents": 990 },
+          { "merchant_id": "merchant-hub", "amount_cents": 6540 }
+        ]
+      },
+      "stages": [
+        { "shape": "sine", "seconds": 60, "base": 1, "peak": 9, "period_ms": 30000 }
+      ]
+    }
+  ],
+  "processors": [
+    {
+      "group": "invoice-service",
+      "input": "invoices.requested",
+      "output": "invoices.issued",
+      "dlq": "invoices.dlq",
+      "max_per_second": 1,
+      "require": { "order_id": "string", "amount_cents": "positive_integer", "currency": "string" },
+      "value": {
+        "order_id": "{{source.order_id}}",
+        "invoice_id": "inv-{{source.order_id}}",
+        "amount_cents": "{{source.amount_cents}}",
+        "currency": "{{source.currency}}"
+      }
+    }
+  ]
+}
+```
+
+</details>
+
+Export the same JSON from the image and validate it offline.
+
+```sh
+image=conduktor/kafka-workload-simulator:0.1.0
+docker run --rm "$image" example > workload.json
+docker run --rm -i "$image" plan - < workload.json
+```
 
 ## Run the demo
 
@@ -29,24 +242,19 @@ Keep the key, change `"amount_cents": "1799"` to `"amount_cents": 1799` and prod
 
 You can also trace an order from `orders.created` through a declined payment and its retry to `shipments.dispatched`. Compare three Avro writer schemas on `payments.transactions`, inspect keyed tombstones on `inventory.stock`, or find the hot partition on `merchants.sales`, where one key gets 80% of the records.
 
-## Change the workload offline
+## Run a faster consumer
+
+From the Compose directory, use `jq` to raise the limit. Stop the original simulator before starting the new one so they don't share a consumer group.
 
 ```sh
-image=conduktor/kafka-workload-simulator:0.1.0
-docker run --rm "$image" describe
-docker run --rm "$image" example > workload.json
+docker compose run --rm --no-deps -T simulator example > workload.json
 jq '.processors[0].max_per_second = 3' workload.json > faster.json
-docker run --rm -i "$image" plan - < faster.json
-```
-
-At three requests per second the processor can keep up with the burst. Run the edited workload on the Compose broker with the original simulator stopped so the two runs don't share a group.
-
-```sh
+docker compose run --rm --no-deps -T simulator plan - < faster.json
 docker compose stop simulator
 docker compose run --rm -T simulator run - < faster.json
 ```
 
-Each `streams` entry is a [Kafka Data Generator scenario](https://github.com/conduktor/kafka-data-generator). Combine ramps, steps, bursts, sine waves, Gaussian peaks and pauses. Each processor reads a non-compacted JSON stream, validates required fields and routes the result to an output or a dead-letter topic.
+For other load profiles, combine ramps, steps, bursts, sine waves, Gaussian peaks and pauses. Use `describe` for a machine-readable list of commands and connection settings.
 
 For another test cluster, set `KAFKA_BOOTSTRAP_SERVERS` and, for Avro, `KAFKA_SCHEMA_REGISTRY_URL`. The simulator uses the generator's [TLS, SASL and registry settings](https://github.com/conduktor/kafka-data-generator#connect-to-kafka). By default, topics must exist and Avro schemas are registered automatically. Use dedicated topics and group IDs. The simulator reads from the earliest available offset for new groups and resumes from committed offsets on restart.
 
