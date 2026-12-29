@@ -1,0 +1,52 @@
+name: Docker Hub README
+
+on:
+  workflow_call:
+    secrets:
+      CONDUKTORBOT_DOCKER_HUB_USERNAME:
+        required: true
+      CONDUKTORBOT_DOCKER_HUB_PAT:
+        required: true
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/docker-hub-readme.yml
+      - README.md
+
+permissions:
+  contents: read
+
+jobs:
+  readme:
+    if: github.repository == 'conduktor/kafka-workload-simulator'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check Docker Hub access and sync the README
+        env:
+          HUB_USER: ${{ secrets.CONDUKTORBOT_DOCKER_HUB_USERNAME }}
+          HUB_TOKEN: ${{ secrets.CONDUKTORBOT_DOCKER_HUB_PAT }}
+        shell: bash
+        run: |
+          token=$(jq -n '{identifier:env.HUB_USER,secret:env.HUB_TOKEN}' |
+            curl -fsS --json @- https://hub.docker.com/v2/auth/token |
+            jq -er .access_token)
+          echo "::add-mask::$token"
+          url="https://hub.docker.com/v2/namespaces/$GITHUB_REPOSITORY_OWNER/repositories/${GITHUB_REPOSITORY#*/}"
+          curl -fsS -H "Authorization: Bearer $token" "$url" |
+            jq -e '.permissions.admin == true or error("Docker Hub repository Admin access is required to update the README with a personal access token")'
+          # Only publish from main or after a successful stable release.
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            *:refs/heads/main|push:refs/tags/v*) ;;
+            *) exit 0 ;;
+          esac
+
+          raw="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA"
+          curl -fsS --retry 3 "$raw/README.md" |
+            sed -e "s|(assets/|($raw/assets/|g" \
+                -e "s|(demo.json)|(https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/demo.json)|g" > README.md
+          test -s README.md
+          jq -Rs '{full_description:.}' README.md |
+            curl -fsS --request PATCH --json @- -H "Authorization: Bearer $token" "$url" |
+            jq -e --rawfile expected README.md '.full_description == $expected'
