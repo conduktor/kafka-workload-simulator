@@ -1,0 +1,161 @@
+{
+  "streams": [
+    {
+      "source": {
+        "type": "templates",
+        "values": [
+          { "order_id": "order-{{run}}-{{cycle}}01", "email": "alice@example.test", "amount_cents": 1799, "invoice_amount": "1799", "currency": "EUR", "attempt": 1, "status": "DECLINED" },
+          { "order_id": "order-{{run}}-{{cycle}}01", "email": "alice@example.test", "amount_cents": 1799, "invoice_amount": "1799", "currency": "EUR", "attempt": 2, "status": "APPROVED" },
+          { "order_id": "order-{{run}}-{{cycle}}02", "email": "ben@example.test", "amount_cents": 4299, "invoice_amount": 4299, "currency": "USD", "attempt": 1, "status": "APPROVED" },
+          { "order_id": "order-{{run}}-{{cycle}}03", "email": "chris@example.test", "amount_cents": 9660, "invoice_amount": 9660, "currency": "GBP", "attempt": 1, "status": "APPROVED" },
+          { "order_id": "order-{{run}}-{{cycle}}04", "email": "dani@example.test", "amount_cents": 1299, "invoice_amount": 1299, "currency": "USD", "attempt": 1, "status": "APPROVED" },
+          { "order_id": "order-{{run}}-{{cycle}}05", "email": "eli@example.test", "amount_cents": 5980, "invoice_amount": 5980, "currency": "EUR", "attempt": 1, "status": "APPROVED" }
+        ]
+      },
+      "outputs": [
+        {
+          "topic": "orders.created",
+          "key": "order_id",
+          "encoding": { "type": "json" },
+          "when": { "attempt": 1 },
+          "value": {
+            "order_id": "{{source.order_id}}",
+            "amount_cents": "{{source.amount_cents}}",
+            "currency": "{{source.currency}}",
+            "email": "{{source.email}}"
+          }
+        },
+        {
+          "topic": "payments.transactions",
+          "key": "order_id",
+          "encoding": {
+            "type": "avro",
+            "schema": {
+              "type": "record", "namespace": "io.conduktor.demo", "name": "PaymentAttempt",
+              "fields": [
+                { "name": "order_id", "type": "string" },
+                { "name": "email", "type": "string" },
+                { "name": "amount_cents", "type": "int" },
+                { "name": "currency", "type": "string" },
+                { "name": "attempt", "type": "int" },
+                { "name": "status", "type": "string" }
+              ]
+            },
+            "revisions": [
+              {
+                "type": "record", "namespace": "io.conduktor.demo", "name": "PaymentAttempt",
+                "fields": [
+                  { "name": "order_id", "type": "string" },
+                  { "name": "email", "type": "string" },
+                  { "name": "amount_cents", "type": "long" },
+                  { "name": "currency", "type": "string" },
+                  { "name": "attempt", "type": "int" },
+                  { "name": "status", "type": "string" }
+                ]
+              },
+              {
+                "type": "record", "namespace": "io.conduktor.demo", "name": "PaymentAttempt",
+                "fields": [
+                  { "name": "order_id", "type": "string" },
+                  { "name": "email", "type": "string" },
+                  { "name": "amount_cents", "type": "long" },
+                  { "name": "currency", "type": "string" },
+                  { "name": "attempt", "type": "int" },
+                  { "name": "status", "type": "string" },
+                  { "name": "payment_method", "type": "string", "default": "card" }
+                ]
+              }
+            ]
+          },
+          "value": {
+            "order_id": "{{source.order_id}}",
+            "email": "{{source.email}}",
+            "amount_cents": "{{source.amount_cents}}",
+            "currency": "{{source.currency}}",
+            "attempt": "{{source.attempt}}",
+            "status": "{{source.status}}"
+          }
+        },
+        {
+          "topic": "shipments.dispatched",
+          "key": "order_id",
+          "encoding": { "type": "json" },
+          "when": { "status": "APPROVED" },
+          "value": {
+            "order_id": "{{source.order_id}}",
+            "shipment_id": "shipment-{{source.order_id}}",
+            "payment_attempt": "{{source.attempt}}"
+          }
+        },
+        {
+          "topic": "invoices.requested",
+          "key": "order_id",
+          "encoding": { "type": "json" },
+          "when": { "status": "APPROVED" },
+          "value": {
+            "order_id": "{{source.order_id}}",
+            "amount_cents": "{{source.invoice_amount}}",
+            "currency": "{{source.currency}}"
+          }
+        }
+      ],
+      "stages": [
+        { "shape": "constant", "seconds": 42, "rate": 8 },
+        { "shape": "constant", "seconds": 126, "rate": 2 }
+      ]
+    },
+    {
+      "topic": "inventory.stock",
+      "key": "sku",
+      "compact": true,
+      "tombstone_when": { "retired": true },
+      "encoding": { "type": "json" },
+      "source": {
+        "type": "templates",
+        "values": [
+          { "sku": "sku-{{cycle}}", "quantity": 12, "retired": false },
+          { "sku": "sku-{{cycle}}", "quantity": 5, "retired": false },
+          { "sku": "sku-{{cycle}}", "quantity": 0, "retired": true }
+        ]
+      },
+      "stages": [
+        { "shape": "linear", "seconds": 30, "from": 1, "to": 3 },
+        { "shape": "linear", "seconds": 30, "from": 3, "to": 1 }
+      ]
+    },
+    {
+      "topic": "merchants.sales",
+      "key": "merchant_id",
+      "encoding": { "type": "json" },
+      "source": {
+        "type": "templates",
+        "values": [
+          { "merchant_id": "merchant-hub", "amount_cents": 2199 },
+          { "merchant_id": "merchant-hub", "amount_cents": 5400 },
+          { "merchant_id": "merchant-{{cycle}}", "amount_cents": 795 },
+          { "merchant_id": "merchant-hub", "amount_cents": 990 },
+          { "merchant_id": "merchant-hub", "amount_cents": 6540 }
+        ]
+      },
+      "stages": [
+        { "shape": "sine", "seconds": 60, "base": 1, "peak": 9, "period_ms": 30000 }
+      ]
+    }
+  ],
+  "processors": [
+    {
+      "group": "invoice-service",
+      "input": "invoices.requested",
+      "output": "invoices.issued",
+      "dlq": "invoices.dlq",
+      "max_per_second": 1,
+      "require": { "order_id": "string", "amount_cents": "positive_integer", "currency": "string" },
+      "value": {
+        "order_id": "{{source.order_id}}",
+        "invoice_id": "inv-{{source.order_id}}",
+        "amount_cents": "{{source.amount_cents}}",
+        "currency": "{{source.currency}}"
+      }
+    }
+  ]
+}
