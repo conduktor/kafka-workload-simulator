@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="268" height="150" viewBox="-5 -5 300 168" role="img" aria-labelledby="title" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif">
+  <title id="title">hot-partition. Send 80% of writes to one key</title>
+  <rect width="290" height="158" rx="10" fill="#FFFFFF" stroke="#DDEAE7"/>
+  <text x="16" y="29" font-size="19" font-weight="650" fill="#163E3C" text-anchor="start">hot-partition</text>
+  <text x="16" y="60" font-size="15" font-weight="600" fill="#385F5B" text-anchor="start">P0</text>
+  <rect x="49" y="49.5" width="132" height="11" rx="3" fill="#E8F3F0"/>
+  <text x="274" y="60" font-size="15" font-weight="600" fill="#385F5B" text-anchor="end">Lag 0</text>
+  <text x="16" y="84" font-size="15" font-weight="600" fill="#385F5B" text-anchor="start">P1</text>
+  <rect x="49" y="73.5" width="132" height="11" rx="3" fill="#E8F3F0"/>
+  <rect x="49" y="73.5" width="132" height="11" rx="3" fill="#087969"/>
+  <text x="274" y="84" font-size="15" font-weight="600" fill="#087969" text-anchor="end">Lag 240</text>
+  <text x="16" y="108" font-size="15" font-weight="600" fill="#385F5B" text-anchor="start">P2</text>
+  <rect x="49" y="97.5" width="132" height="11" rx="3" fill="#E8F3F0"/>
+  <text x="274" y="108" font-size="15" font-weight="600" fill="#385F5B" text-anchor="end">Lag 0</text>
+  <text x="16" y="140" font-size="15.5" font-weight="500" fill="#385F5B" text-anchor="start">Send 80% of writes to one key</text>
+</svg>

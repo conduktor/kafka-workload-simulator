@@ -1,10 +1,19 @@
 # Kafka Workload Simulator
 
-Reproduce consumer lag on a local Kafka cluster. Run several traffic profiles and real consumer groups in one process, then inspect the offsets, schemas and failed records with your own tools.
+Run Kafka producers and consumer groups in one process. Use JSON to schedule traffic bursts, send most writes to one key or restart a consumer mid-run.
 
-![Consumer lag measured on Redpanda. The invoice-service group falls 38 records behind during the burst, then catches up.](assets/consumer-lag.png)
+[![pause-recovery. Pause one consumer for six seconds and watch lag return to zero.](assets/workloads/pause-recovery.svg)](https://github.com/conduktor/kafka-workload-simulator/blob/main/scenarios/pause-recovery.json)
+[![hot-partition. With a hot key, one partition falls 240 records behind while the other two keep up.](assets/workloads/hot-partition.svg)](https://github.com/conduktor/kafka-workload-simulator/blob/main/scenarios/hot-partition.json)
+[![rebalance. Restart one of three consumers and observe the group rebalance.](assets/workloads/rebalance.svg)](https://github.com/conduktor/kafka-workload-simulator/blob/main/scenarios/rebalance.json)
+[![independent-consumers. Two groups read the same 100 records at different rates.](assets/workloads/independent-consumers.svg)](https://github.com/conduktor/kafka-workload-simulator/blob/main/scenarios/independent-consumers.json)
+[![slow-consumer. Lower the processing limit from 30 to 2 records/s for eight seconds.](assets/workloads/slow-consumer.svg)](https://github.com/conduktor/kafka-workload-simulator/blob/main/scenarios/slow-consumer.json)
+[![zero-lag-rejections. 40 records reach the output, 10 reach the DLQ and final lag is zero.](assets/workloads/zero-lag-rejections.svg)](https://github.com/conduktor/kafka-workload-simulator/blob/main/scenarios/zero-lag-rejections.json)
 
-In this Redpanda run, `invoice-service` fell 38 records behind and caught up after 114 seconds. The graph shows the total lag across three partitions, sampled every three seconds.
+Click a chart for its JSON. These runs used Redpanda with three partitions per topic.
+
+- **Produce** correlated JSON, Avro or Protobuf records across topics. Combine [rate profiles](https://github.com/conduktor/kafka-data-generator) with uniform, Zipf or hot-key distributions.
+- **Consume** JSON in independent groups. Pause, throttle or restart one member. Send results to an output topic and invalid records to a dead-letter queue (DLQ).
+- **Check** partition lag, assignments and DLQ counts in CI. A bounded run prints a JSON report and exits nonzero if an assertion fails.
 
 ## Run a consumer group experiment
 
@@ -18,15 +27,9 @@ docker compose run --rm -T simulator run pause-recovery > report.json
 jq '.groups[] | {group, peak_lag, recovery_ms, final_lag, dlq}' report.json
 ```
 
-The consumer pauses for six seconds while the producer sends ten records per second. The run checks that lag reaches at least 45 records, falls back to zero and sends nothing to the DLQ. A failed check still writes the JSON report and exits nonzero.
+In `pause-recovery`, the producer keeps sending ten records per second while the consumer pauses for six seconds. The assertions check that lag peaks at 45 records or more, the group catches up and the DLQ stays empty.
 
-Try another name in place of `pause-recovery` on a fresh test cluster. Reusing topics and groups resumes from their committed offsets.
-
-- `hot-partition` sends 80% of records to one key. Three consumers have enough combined capacity, yet a single partition falls behind.
-- `rebalance` removes one of three members for six seconds, then brings it back. Inspect assignment counts in `groups[].members`.
-- `slow-consumer` cuts the processing limit from 30 to 2 records/s for eight seconds.
-- `independent-consumers` runs two groups at different speeds on the same input.
-- `zero-lag-rejections` checks that 40 of 50 records reach the output and 10 reach the DLQ, even though the committed lag is zero.
+Pass any scenario name to `example`, `plan` or `run`. Use a fresh test cluster for repeatable results. Existing groups resume from their committed offsets.
 
 Export a scenario with `example rebalance` and validate edits with `plan -`. The processor selects members by zero-based index. Omit `instance` to affect the whole group. The rate limit applies to each member.
 
@@ -58,7 +61,11 @@ Use `run demo --duration 60s --drain 15s` to bound a continuous workload. The si
 
 The [default workload](demo.json) runs three `streams` in parallel. Checkout links four topics by `order_id`. Inventory ramps the write rate up and down and sends a tombstone for each retired SKU. Merchant sales follow a sine wave.
 
-Each stream uses the [Kafka Data Generator](https://github.com/conduktor/kafka-data-generator) Rust library from Conduktor for scheduling, key correlation and JSON, Avro or Protobuf encoding. The simulator runs the consumer groups defined in `processors`.
+The simulator uses the [Kafka Data Generator](https://github.com/conduktor/kafka-data-generator) Rust library to schedule and encode each stream. Define consumer groups in `processors`.
+
+![Consumer lag measured on Redpanda. The invoice-service group falls 38 records behind during the burst, then catches up.](assets/consumer-lag.png)
+
+In this Redpanda run, `invoice-service` fell 38 records behind and caught up after 114 seconds. The graph shows the total lag across three partitions, sampled every three seconds.
 
 The checkout schedule, `streams[0].stages`, sets the total rate in records per second across orders, payments, shipments and invoice requests.
 

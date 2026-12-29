@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="268" height="150" viewBox="-5 -5 300 168" role="img" aria-labelledby="title" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif">
+  <title id="title">independent-consumers. Two groups, 100 records each</title>
+  <rect width="290" height="158" rx="10" fill="#FFFFFF" stroke="#DDEAE7"/>
+  <text x="16" y="29" font-size="19" font-weight="650" fill="#163E3C" text-anchor="start">independent-consumers</text>
+  <path d="M16 110H274" fill="none" stroke="#B1CCC6" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M16 110 L19.9 108.1 L23.8 106.2 L27.6 104.7 L31.6 102.8 L35.6 100.9 L39.5 99 L43.3 97 L47.2 95.6 L51 93.7 L54.9 91.8 L59.1 89.8 L63.4 87.9 L67.3 86 L71.2 84.1 L75.1 82.6 L79.1 80.7 L83 78.8 L87 76.9 L90.8 75 L94.7 73.5 L98.7 71.6 L102.7 69.7 L106.6 67.8 L110.5 65.8 L114.4 64.4 L118.4 62.5 L122.3 62 L274 62" fill="none" stroke="#087969" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="122.3" cy="62" r="4.2" fill="#087969" stroke="#FFF" stroke-width="1.7"/>
+  <path d="M16 110 L19.9 109 L23.8 108.6 L27.6 107.6 L31.6 107.1 L35.6 106.2 L39.5 105.7 L43.3 104.7 L47.2 104.2 L51 103.3 L54.9 102.8 L59.1 101.8 L63.4 101.4 L67.3 100.4 L71.2 99.9 L75.1 99 L79.1 98 L83 97.5 L87 96.6 L90.8 96.1 L94.7 95.1 L98.7 94.6 L102.7 93.7 L106.6 93.2 L110.5 92.2 L114.4 91.8 L118.4 90.8 L122.3 90.3 L126.2 89.4 L130.1 88.9 L134 87.9 L137.9 87.4 L141.7 86.5 L145.6 86 L149.5 85 L153.4 84.6 L157.4 83.6 L161.3 83.1 L165.2 82.2 L169.1 81.7 L173 80.7 L176.9 80.2 L180.8 79.3 L184.6 78.8 L188.5 77.8 L192.4 77.4 L196.3 76.4 L200.3 75.9 L204.2 75 L208.1 74.5 L212 73.5 L215.9 73 L219.8 72.1 L223.7 71.6 L227.5 70.6 L231.4 70.2 L235.2 69.2 L239.1 68.7 L243 67.8 L246.9 67.3 L250.7 66.3 L254.6 65.8 L258.4 64.9 L262.3 64.4 L266.1 63.4 L270.1 63 L274 62" fill="none" stroke="#345EB0" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="274" cy="62" r="4.2" fill="#345EB0" stroke="#FFF" stroke-width="1.7"/>
+  <text x="124" y="54" font-size="14.5" font-weight="600" fill="#087969" text-anchor="start">live-map</text>
+  <text x="268" y="95" font-size="14.5" font-weight="600" fill="#345EB0" text-anchor="end">route-history</text>
+  <text x="16" y="140" font-size="15.5" font-weight="500" fill="#385F5B" text-anchor="start">Two groups, 100 records each</text>
+</svg>
