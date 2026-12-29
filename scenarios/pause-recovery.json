@@ -1,0 +1,32 @@
+{
+  "duration_ms": 18000,
+  "drain_ms": 9000,
+  "streams": [
+    {
+      "topic": "fulfillment.in",
+      "key": "merchant",
+      "encoding": {"type": "json"},
+      "source": {"type": "templates", "values": [{"id": "item-{{seq}}", "merchant": "m-{{seq}}"}]},
+      "stages": [{"shape": "constant", "seconds": 30, "rate": 10}]
+    }
+  ],
+  "processors": [
+    {
+      "group": "fulfillment",
+      "input": "fulfillment.in",
+      "output": "fulfillment.out",
+      "dlq": "fulfillment.dlq",
+      "instances": 1,
+      "max_per_second": 30,
+      "require": {"id": "string", "merchant": "string"},
+      "value": {"id": "{{source.id}}", "merchant": "{{source.merchant}}"},
+      "incidents": [{"type": "pause", "at_ms": 6500, "duration_ms": 6000}]
+    }
+  ],
+  "assertions": [
+    {"group": "fulfillment", "metric": "accepted", "min": 150},
+    {"group": "fulfillment", "metric": "peak_lag", "min": 45},
+    {"group": "fulfillment", "metric": "final_lag", "max": 0},
+    {"group": "fulfillment", "metric": "dlq", "max": 0}
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "duration_ms": 25000,
+  "drain_ms": 0,
+  "streams": [
+    {
+      "topic": "sales-aggregator.in",
+      "key": "merchant",
+      "encoding": {"type": "json"},
+      "source": {
+        "type": "templates",
+        "values": [{"id": "item-{{seq}}", "merchant": "m-{{var.merchant}}"}],
+        "seed": 42,
+        "vars": {"merchant": {"type": "hot", "cardinality": 100, "share": 0.8}}
+      },
+      "stages": [{"shape": "constant", "seconds": 30, "rate": 20}]
+    }
+  ],
+  "processors": [
+    {
+      "group": "sales-aggregator",
+      "input": "sales-aggregator.in",
+      "output": "sales-aggregator.out",
+      "dlq": "sales-aggregator.dlq",
+      "instances": 3,
+      "max_per_second": 8,
+      "require": {"id": "string", "merchant": "string"},
+      "value": {"id": "{{source.id}}", "merchant": "{{source.merchant}}"}
+    }
+  ],
+  "assertions": [
+    {"group": "sales-aggregator", "metric": "active_members", "min": 3, "max": 3},
+    {"group": "sales-aggregator", "metric": "max_partition_lag", "min": 70},
+    {"group": "sales-aggregator", "metric": "dlq", "max": 0}
+  ]
+}

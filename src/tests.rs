@@ -93,3 +93,59 @@ fn independent_generator_scenarios_work_unchanged_without_processors() -> Result
     assert!(Workload::parse(r#"{"streams":[]}"#).is_err());
     Ok(())
 }
+
+#[test]
+fn independent_incidents_can_overlap_across_members_only() -> Result<()> {
+    let mut input: Value = serde_json::from_str(example("rebalance").unwrap())?;
+    let first = json!({"type":"pause","at_ms":1000,"duration_ms":5000,"instance":0});
+    let second =
+        json!({"type":"slowdown","at_ms":1500,"duration_ms":2000,"instance":1,"max_per_second":2});
+    input["processors"][0]["incidents"] = json!([first, second]);
+    Workload::parse(&input.to_string())?;
+    for invalid in [
+        json!({"instance":0}),
+        json!({"instance":3}),
+        json!({"instance":null}),
+        json!({"duration_ms":0}),
+        json!({"at_ms":u64::MAX}),
+        json!({"type":"restart"}),
+        json!({"type":"unsupported"}),
+        json!({"max_per_second":0}),
+        json!({"max_per_second":20}),
+        json!({"max_per_second":null}),
+        json!({"unexpected":true}),
+    ] {
+        let mut spec = input.clone();
+        spec["processors"][0]["incidents"][1]
+            .as_object_mut()
+            .unwrap()
+            .extend(invalid.as_object().unwrap().clone());
+        assert!(Workload::parse(&spec.to_string()).is_err(), "{invalid}");
+    }
+    Ok(())
+}
+
+#[test]
+fn reject_invalid_groups_assertions_and_silent_noops() -> Result<()> {
+    let mut input: Value = serde_json::from_str(example("pause-recovery").unwrap())?;
+    for invalid in [
+        json!({"metric":"unknown","group":"fulfillment","max":0}),
+        json!({"metric":"dlq","group":"unknown","max":0}),
+        json!({"metric":"dlq","group":"fulfillment"}),
+        json!({"metric":"dlq","group":"fulfillment","min":3,"max":2}),
+        json!({"metric":"dlq","group":"fulfillment","min":0,"extra":7}),
+    ] {
+        let mut spec = input.clone();
+        spec["assertions"] = json!([invalid]);
+        assert!(Workload::parse(&spec.to_string()).is_err());
+    }
+    for invalid in [0, 33] {
+        let mut spec = input.clone();
+        spec["processors"][0]["instances"] = json!(invalid);
+        assert!(Workload::parse(&spec.to_string()).is_err());
+    }
+    input["duration_ms"] = Value::Null;
+    input["drain_ms"] = json!(0);
+    assert!(Workload::parse(&input.to_string()).is_err());
+    Ok(())
+}

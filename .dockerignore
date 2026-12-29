@@ -3,6 +3,7 @@
 !Cargo.toml
 !src/*.rs
 !demo.json
+!scenarios/*.json
 !LICENSE
 !notices.sh
 !tests/*.rs
