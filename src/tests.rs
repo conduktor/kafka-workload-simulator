@@ -46,6 +46,54 @@ fn invoice_backlog_grows_then_drains_in_one_cycle() -> Result<()> {
 }
 
 #[test]
+fn sales_burst_overloads_one_member_despite_equal_group_capacity() -> Result<()> {
+    let workload = Workload::load(DEMO, Some(30_000), None)?;
+    let sales = &workload.streams[2];
+    for (group, members, rate) in [("sales-audit", 1, 15), ("sales-analytics", 3, 5)] {
+        let p = workload
+            .processors
+            .iter()
+            .find(|p| p.group == group)
+            .expect(group);
+        assert_eq!(p.input, "merchants.sales");
+        assert_eq!(p.instances, members);
+        assert_eq!(serde_json::to_value(p)?["max_per_second"], rate);
+    }
+    let records = sales
+        .records(Limit::Default, 42)
+        .collect::<Result<Vec<_>>>()?;
+    let burst = records.iter().take_while(|r| r.at.as_millis() <= 10_000);
+    assert_eq!(burst.clone().count(), 80);
+    assert_eq!(burst.filter(|r| r.key == "merchant-hub").count(), 64);
+    Ok(())
+}
+
+#[test]
+fn each_delivery_has_a_duplicated_late_transit_event() -> Result<()> {
+    let workload = Workload::parse(DEMO)?;
+    let deliveries = &workload.streams[3];
+    let mut parcels = std::collections::BTreeMap::new();
+    for record in deliveries.records(Limit::Default, 42) {
+        let record = record?;
+        assert_eq!(record.value["tracking_id"], record.key);
+        parcels
+            .entry(record.key)
+            .or_insert_with(Vec::new)
+            .push(record.value);
+    }
+    assert_eq!(parcels.len(), 60);
+    for events in parcels.values() {
+        assert_eq!(events.len(), 4);
+        assert_eq!(events[0]["status"], "PICKED_UP");
+        assert_eq!(events[1]["status"], "DELIVERED");
+        assert_eq!(events[2]["status"], "IN_TRANSIT");
+        assert_eq!(events[2], events[3]);
+        assert!(events[2]["time_ms"].as_u64().unwrap() < events[1]["time_ms"].as_u64().unwrap());
+    }
+    Ok(())
+}
+
+#[test]
 fn all_writer_schemas_are_checked_before_connecting() -> Result<()> {
     let mut input = demo();
     let plan = Workload::parse(DEMO)?.streams[0].plan();
