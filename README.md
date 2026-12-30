@@ -2,6 +2,8 @@
 
 Run Kafka producers and consumer groups in one process. Use JSON to schedule traffic bursts, send most writes to one key or restart a consumer mid-run.
 
+[Open the playground](https://www.conduktor.io/tools/kafka-workload-simulator#playground) to compare consumer lag across six recorded workloads.
+
 [![pause-recovery. Pause one consumer for six seconds and watch lag return to zero.](assets/workloads/pause-recovery.svg)](https://github.com/conduktor/kafka-workload-simulator/blob/main/scenarios/pause-recovery.json)
 [![hot-partition. With a hot key, one partition falls 240 records behind while the other two keep up.](assets/workloads/hot-partition.svg)](https://github.com/conduktor/kafka-workload-simulator/blob/main/scenarios/hot-partition.json)
 [![rebalance. Restart one of three consumers and observe the group rebalance.](assets/workloads/rebalance.svg)](https://github.com/conduktor/kafka-workload-simulator/blob/main/scenarios/rebalance.json)
