@@ -61,7 +61,11 @@ Use `run demo --duration 60s --drain 15s` to bound a continuous workload. The si
 
 ## Inside `workload.json`
 
-The [default workload](demo.json) runs three `streams` in parallel. Checkout links four topics by `order_id`. Inventory ramps the write rate up and down and sends a tombstone for each retired SKU. Merchant sales follow a sine wave.
+The [default workload](demo.json) runs four streams in parallel. Checkout links four topics by `order_id`. Inventory ramps the write rate up and down and sends a tombstone for each retired SKU.
+
+Two consumer groups read `merchants.sales`. Both can process 15 records/s. `sales-audit` has one consumer, while `sales-analytics` has three capped at 5 records/s each. One key gets 80% of sales, so one analytics consumer falls behind during each peak.
+
+In `delivery.events`, filter by `tracking_id` and compare offsets with `time_ms`. Two identical `IN_TRANSIT` records arrive after `DELIVERED`.
 
 The simulator uses the [Kafka Data Generator](https://github.com/conduktor/kafka-data-generator) Rust library to schedule and encode each stream. Define consumer groups in `processors`.
 
@@ -243,7 +247,34 @@ Change `max_per_second` from `1` to `3` to let the consumer keep up with the bur
         ]
       },
       "stages": [
-        { "shape": "sine", "seconds": 60, "base": 1, "peak": 9, "period_ms": 30000 }
+        { "shape": "constant", "seconds": 10, "rate": 8 },
+        { "shape": "sine", "seconds": 75, "base": 1, "peak": 9, "period_ms": 75000 }
+      ]
+    },
+    {
+      "topic": "delivery.events",
+      "key": "tracking_id",
+      "encoding": { "type": "json" },
+      "source": {
+        "type": "lifecycle",
+        "steps": [
+          {
+            "value": { "tracking_id": "parcel-{{run}}-{{entity}}", "status": "PICKED_UP", "time_ms": "{{event_ms}}" }
+          },
+          {
+            "after_ms": 500,
+            "delay_ms": 2300,
+            "duplicates": 1,
+            "value": { "tracking_id": "parcel-{{run}}-{{entity}}", "status": "IN_TRANSIT", "time_ms": "{{event_ms}}" }
+          },
+          {
+            "after_ms": 1500,
+            "value": { "tracking_id": "parcel-{{run}}-{{entity}}", "status": "DELIVERED", "time_ms": "{{event_ms}}" }
+          }
+        ]
+      },
+      "stages": [
+        { "shape": "constant", "seconds": 60, "rate": 1 }
       ]
     }
   ],
@@ -261,6 +292,26 @@ Change `max_per_second` from `1` to `3` to let the consumer keep up with the bur
         "amount_cents": "{{source.amount_cents}}",
         "currency": "{{source.currency}}"
       }
+    },
+    {
+      "group": "sales-audit",
+      "input": "merchants.sales",
+      "instances": 1,
+      "output": "sales.audited",
+      "dlq": "sales.audited.dlq",
+      "max_per_second": 15,
+      "require": { "merchant_id": "string", "amount_cents": "positive_integer" },
+      "value": { "merchant_id": "{{source.merchant_id}}", "amount_cents": "{{source.amount_cents}}" }
+    },
+    {
+      "group": "sales-analytics",
+      "input": "merchants.sales",
+      "instances": 3,
+      "output": "sales.indexed",
+      "dlq": "sales.indexed.dlq",
+      "max_per_second": 5,
+      "require": { "merchant_id": "string", "amount_cents": "positive_integer" },
+      "value": { "merchant_id": "{{source.merchant_id}}", "amount_cents": "{{source.amount_cents}}" }
     }
   ]
 }
@@ -268,7 +319,7 @@ Change `max_per_second` from `1` to `3` to let the consumer keep up with the bur
 
 </details>
 
-Export the same JSON from the image and validate it offline.
+The `0.2.0` image includes the earlier three-stream demo. Export and validate that version offline.
 
 ```sh
 image=conduktor/kafka-workload-simulator:0.2.0
@@ -278,14 +329,22 @@ docker run --rm -i "$image" plan - < workload.json
 
 ## Run the demo
 
+Pass the checkout's `demo.json` on stdin to run all four streams with one simulator.
+
 ```sh
 git clone https://github.com/conduktor/kafka-workload-simulator.git
 cd kafka-workload-simulator
-docker compose up -d --wait
-docker compose exec redpanda rpk group describe invoice-service
+docker compose up -d --wait redpanda
+docker compose run --rm -T simulator run - < demo.json
 ```
 
-Compose starts Redpanda with Schema Registry and one simulator. Run the last command again during the burst and after it subsides. Use `docker compose down -v` to remove the demo and its data.
+In another terminal in the same directory, compare lag by partition during a peak and after it subsides.
+
+```sh
+docker compose exec redpanda rpk group describe sales-audit sales-analytics invoice-service
+```
+
+Stop the simulator with Ctrl+C. Use `docker compose down -v` to remove the broker and its data.
 
 ## Replay a failed request
 
@@ -297,17 +356,15 @@ docker compose exec redpanda rpk topic consume invoices.dlq -o start -n 1
 
 Keep the key, change `"amount_cents": "1799"` to `"amount_cents": 1799` and produce the corrected JSON to `invoices.requested`. Look for that key in `invoices.issued`. The processor commits the input offset after Kafka acknowledges the result or the dead-letter record. A crash between those steps can produce duplicates.
 
-You can also trace an order from `orders.created` through a declined payment and its retry to `shipments.dispatched`. Compare three Avro writer schemas on `payments.transactions`, inspect keyed tombstones on `inventory.stock`, or find the hot partition on `merchants.sales`, where one key gets 80% of the records.
+You can also trace an order from `orders.created` through a declined payment and its retry to `shipments.dispatched`. Compare three Avro writer schemas on `payments.transactions` or inspect keyed tombstones on `inventory.stock`.
 
 ## Run a faster consumer
 
 From the Compose directory, use `jq` to raise the limit. Stop the original simulator before starting the new one so they don't share a consumer group.
 
 ```sh
-docker compose run --rm --no-deps -T simulator example > workload.json
-jq '.processors[0].max_per_second = 3' workload.json > faster.json
+jq '.processors[0].max_per_second = 3' demo.json > faster.json
 docker compose run --rm --no-deps -T simulator plan - < faster.json
-docker compose stop simulator
 docker compose run --rm -T simulator run - < faster.json
 ```
 

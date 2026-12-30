@@ -138,7 +138,34 @@
         ]
       },
       "stages": [
-        { "shape": "sine", "seconds": 60, "base": 1, "peak": 9, "period_ms": 30000 }
+        { "shape": "constant", "seconds": 10, "rate": 8 },
+        { "shape": "sine", "seconds": 75, "base": 1, "peak": 9, "period_ms": 75000 }
+      ]
+    },
+    {
+      "topic": "delivery.events",
+      "key": "tracking_id",
+      "encoding": { "type": "json" },
+      "source": {
+        "type": "lifecycle",
+        "steps": [
+          {
+            "value": { "tracking_id": "parcel-{{run}}-{{entity}}", "status": "PICKED_UP", "time_ms": "{{event_ms}}" }
+          },
+          {
+            "after_ms": 500,
+            "delay_ms": 2300,
+            "duplicates": 1,
+            "value": { "tracking_id": "parcel-{{run}}-{{entity}}", "status": "IN_TRANSIT", "time_ms": "{{event_ms}}" }
+          },
+          {
+            "after_ms": 1500,
+            "value": { "tracking_id": "parcel-{{run}}-{{entity}}", "status": "DELIVERED", "time_ms": "{{event_ms}}" }
+          }
+        ]
+      },
+      "stages": [
+        { "shape": "constant", "seconds": 60, "rate": 1 }
       ]
     }
   ],
@@ -156,6 +183,26 @@
         "amount_cents": "{{source.amount_cents}}",
         "currency": "{{source.currency}}"
       }
+    },
+    {
+      "group": "sales-audit",
+      "input": "merchants.sales",
+      "instances": 1,
+      "output": "sales.audited",
+      "dlq": "sales.audited.dlq",
+      "max_per_second": 15,
+      "require": { "merchant_id": "string", "amount_cents": "positive_integer" },
+      "value": { "merchant_id": "{{source.merchant_id}}", "amount_cents": "{{source.amount_cents}}" }
+    },
+    {
+      "group": "sales-analytics",
+      "input": "merchants.sales",
+      "instances": 3,
+      "output": "sales.indexed",
+      "dlq": "sales.indexed.dlq",
+      "max_per_second": 5,
+      "require": { "merchant_id": "string", "amount_cents": "positive_integer" },
+      "value": { "merchant_id": "{{source.merchant_id}}", "amount_cents": "{{source.amount_cents}}" }
     }
   ]
 }
