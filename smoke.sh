@@ -58,8 +58,6 @@ check_invoice
 # A hard exit leaves a stale group member and stalls the replacement until session timeout.
 "${stack[@]}" restart -t 5 simulator
 timeout 20 "${broker[@]}" rpk topic consume invoices.issued -o end -n 2 | jq -se 'length == 2'
-"${broker[@]}" rpk group describe invoice-service --format json |
-  jq -e '.[0].members == 1 and .[0].state == "Stable"'
 timeout 30 "${broker[@]}" rpk topic consume payments.transactions -o end -n 1 --use-schema-registry=value
 "${broker[@]}" curl -fsS http://localhost:8081/subjects/payments.transactions-value/versions |
   jq -e '. == [1,2,3]'
@@ -67,10 +65,24 @@ for topic in sales.audited sales.indexed; do
   timeout 20 "${broker[@]}" rpk topic consume "$topic" -o end -n 1 |
     jq -e '.key == (.value | fromjson | .merchant_id)'
 done
-"${broker[@]}" rpk group describe sales-audit sales-analytics --format json |
-  jq -e 'any(.[]; .group_name == "sales-audit" and .members == 1)
-    and any(.[]; .group_name == "sales-analytics" and .members == 3)
-    and all(.[]; .state == "Stable" and any(.partitions[]; .current_offset > 0))'
+# A member can forward a sale before it commits, or before the other members join.
+check_groups() {
+  local groups
+  for _ in {1..20}; do
+    groups=$("${broker[@]}" rpk group describe invoice-service sales-audit sales-analytics --format json)
+    if jq -e 'any(.[]; .group_name == "invoice-service" and .members == 1)
+      and any(.[]; .group_name == "sales-audit" and .members == 1)
+      and any(.[]; .group_name == "sales-analytics" and .members == 3)
+      and all(.[]; .state == "Stable" and any(.partitions[]; .current_offset > 0))' \
+      <<< "$groups" >/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Consumer groups did not stabilize after restart: $groups" >&2
+  return 1
+}
+check_groups
 
 # Exercise real group membership and committed offsets in a single simulator container.
 simulator=("${stack[@]}" run --rm --no-deps -T simulator)
