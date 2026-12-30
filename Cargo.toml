@@ -1,6 +1,6 @@
 [package]
 name = "kafka-workload-simulator"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Simulate Kafka traffic, consumer lag and dead-letter handling in a single process"
 license = "Apache-2.0"
@@ -8,7 +8,7 @@ repository = "https://github.com/conduktor/kafka-workload-simulator"
 publish = false
 
 [dependencies]
-kafka-data-generator = { git = "https://github.com/conduktor/kafka-data-generator.git", rev = "86563cb3a92904d4e1b9cff63dd6e58748097bf0" }
+kafka-data-generator = { git = "https://github.com/conduktor/kafka-data-generator.git", rev = "d6c92316470271b67709c6f577881a00c63acdc5" }
 futures-executor = "0.3"
 rdkafka = { version = "0.40", default-features = false, features = ["cmake-build", "naive-runtime", "ssl"] }
 serde = { version = "1", features = ["derive"] }

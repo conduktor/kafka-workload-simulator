@@ -319,32 +319,31 @@ Change `max_per_second` from `1` to `3` to let the consumer keep up with the bur
 
 </details>
 
-The `0.2.0` image includes the earlier three-stream demo. Export and validate that version offline.
+Export the default workload from the image and validate it offline.
 
 ```sh
-image=conduktor/kafka-workload-simulator:0.2.0
+image=conduktor/kafka-workload-simulator:0.3.0
 docker run --rm "$image" example > workload.json
 docker run --rm -i "$image" plan - < workload.json
 ```
 
 ## Run the demo
 
-Pass the checkout's `demo.json` on stdin to run all four streams with one simulator.
+Start Redpanda and one simulator running all four streams.
 
 ```sh
 git clone https://github.com/conduktor/kafka-workload-simulator.git
 cd kafka-workload-simulator
-docker compose up -d --wait redpanda
-docker compose run --rm -T simulator run - < demo.json
+docker compose up -d --wait
 ```
 
-In another terminal in the same directory, compare lag by partition during a peak and after it subsides.
+Compare lag by partition during a peak and after it subsides.
 
 ```sh
 docker compose exec redpanda rpk group describe sales-audit sales-analytics invoice-service
 ```
 
-Stop the simulator with Ctrl+C. Use `docker compose down -v` to remove the broker and its data.
+Use `docker compose down -v` to stop both containers and remove the demo data.
 
 ## Replay a failed request
 
@@ -363,6 +362,7 @@ You can also trace an order from `orders.created` through a declined payment and
 From the Compose directory, use `jq` to raise the limit. Stop the original simulator before starting the new one so they don't share a consumer group.
 
 ```sh
+docker compose stop simulator
 jq '.processors[0].max_per_second = 3' demo.json > faster.json
 docker compose run --rm --no-deps -T simulator plan - < faster.json
 docker compose run --rm -T simulator run - < faster.json
